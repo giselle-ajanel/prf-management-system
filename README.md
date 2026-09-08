@@ -122,6 +122,9 @@ performing it. Hiding a button changes nothing about what the API will do:
 
 - A requester sees only their own PRFs. Asking for someone else's by id returns **404, not 403** — the
   existence of the record is itself not theirs to learn.
+- **An approver's queue holds only what they can act on.** A request waiting at gate 1 appears to the tier
+  it needs and to tiers above it — a $50,000 request is not in a Manager's queue at all. Showing it there
+  with a live Approve button, and refusing only after the click, is a trap rather than a safeguard.
 - **A draft is private to the person writing it.** No position sees another requester's unsubmitted draft —
   not an approver, not Finance, not an administrator. An approver's queue begins when a request is
   submitted. Approvers see everything awaiting review and everything approved, plus the requests they

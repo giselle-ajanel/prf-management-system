@@ -577,7 +577,12 @@ const visibleTo = (actor: Actor, request: StoredRequest) => {
   }
 
   if (isApprover(actor.role)) {
-    if (request.status === "Pending Supervisor Approval") return true;
+    if (request.status === "Pending Supervisor Approval") {
+      // Scoped to the tier the request actually needs. Every approver used to see every request waiting at
+      // gate 1, which put a $50,000 request in a Manager's queue with a live Approve button on it — the
+      // refusal only arrived after they pressed it. A queue should hold the work that is yours.
+      return tierLimit(actor.tier) >= tierLimit(request.requiredTier || tierForAmount(request.amount));
+    }
     if (request.status === "Needs Revision") return request.returnedBy === actor.userId;
     // Once signed, it belongs to Finance — but the approver who signed it can still follow it.
     return request.approverId === actor.userId;

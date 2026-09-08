@@ -117,6 +117,7 @@ export default function PurchaseRequestHub() {
   const [directory,setDirectory] = useState<DirectoryUser[]|null>(null);
   const [demoAccounts,setDemoAccounts] = useState<{label:string;email:string;password:string}[]>([]);
   const [profileNotice,setProfileNotice] = useState(""); const [profileError,setProfileError] = useState("");
+  const [decisionError,setDecisionError] = useState("");
   const [attachmentError,setAttachmentError] = useState(""); const [attachmentBusy,setAttachmentBusy] = useState(false);
   const [attachments,setAttachments] = useState<{id:string;name:string;size:number;type:string}[]>([]);
   const [editingId,setEditingId] = useState<string|null>(null); const [accounting,setAccounting] = useState<AccountingCode[]>([]); const [accountingStatus,setAccountingStatus] = useState("Loading every active FY27 site…"); const [lastSaved,setLastSaved] = useState("");
@@ -420,10 +421,19 @@ export default function PurchaseRequestHub() {
 
   const decide = async (request:Request, action:"approve"|"reject", comment="") => {
     const signature = action==="approve"?(user?.name||""):"";
+    setDecisionError("");
     const call = isFinance(role)
       ? () => financeReview(request.id,action,comment,signature)
       : () => decidePrf(request.id,action,comment,signature);
-    const updated = await guard(call);
+    let updated:Awaited<ReturnType<typeof call>>|null = null;
+    try { updated = await call(); }
+    catch(error) {
+      if(error instanceof SessionEndedError){ endLocalSession(error.message); return }
+      // Shown on the review screen itself. Routing this to the editor's notice line, as the generic
+      // handler did, meant an out-of-authority approval failed with nothing on screen at all.
+      setDecisionError(error instanceof Error?error.message:"That could not be completed");
+      return;
+    }
     if(!updated) return;
     const row = toViewRequest(updated);
     setRequests(previous=>previous.map(entry=>entry.id===row.id?row:entry));
@@ -536,7 +546,7 @@ export default function PurchaseRequestHub() {
       maxUploadBytes={maxUploadBytes()}/>}
 
     {selected&&(reviewing
-      ? <SupervisorReview gate={gate} request={selected} attachmentHref={file=>attachmentUrl(selected.id,file)} onClose={()=>setSelected(null)} onApprove={request=>void decide(request,"approve")} onReject={(request,note)=>void decide(request,"reject",note)}/>
+      ? <SupervisorReview gate={gate} request={selected} error={decisionError} attachmentHref={file=>attachmentUrl(selected.id,file)} onClose={()=>{setSelected(null);setDecisionError("")}} onApprove={request=>void decide(request,"approve")} onReject={(request,note)=>void decide(request,"reject",note)}/>
       : <RequestModal request={selected} attachmentHref={file=>attachmentUrl(selected.id,file)} onClose={()=>{setSelected(null);setAuditOpen(false)}} auditOpen={auditOpen} setAuditOpen={setAuditOpen} canApprove={false} onAction={()=>undefined}/>)}
     {selected&&isApprover&&<button className="financeDownload" onClick={()=>downloadFormattedPrfPdf(selected)}>Download PRF PDF ↓</button>}
 

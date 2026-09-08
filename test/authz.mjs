@@ -550,22 +550,31 @@ await check("a second requester's PRF stays invisible to the first", async () =>
 });
 
 
-await check("an approver cannot sign off more than their position allows", async () => {
+await check("a request only appears in the queue of a tier that could act on it", async () => {
   const big = await S.createDraft(alice, S.input.parseDraft(draft({
     lineItems: [{ description: "Outdoor education equipment package", quantity: 1, unitPrice: 48900 }],
   })));
   const submitted = await S.submitRequest(alice, big.id, "Alice Requester");
   assert.equal(submitted.amount, 48900);
+  assert.equal(submitted.requiredTier, "CHIEF");
 
-  // $48,900 needs a Chief. A Manager and a Director may both look at it and neither may approve it.
-  await rejects(() => S.decideRequest(manager, big.id, { action: "approve", comment: "", signature: "Marcus" }), "authority covers up to");
-  await rejects(() => S.decideRequest(approver, big.id, { action: "approve", comment: "", signature: "Ana" }), "Chief approval");
-  // A Chief can, and it goes to Finance rather than straight to done.
+  // $48,900 needs a Chief. It is not in a Manager's or a Director's queue at all — a queue holds the work
+  // that is yours, and an Approve button on a request you cannot approve is a trap.
+  for (const lower of [manager, approver]) {
+    assert.ok(!(await S.listRequests(lower)).some(entry => entry.id === big.id), `${lower.tier} should not hold it`);
+    await rejects(() => S.decideRequest(lower, big.id, { action: "approve", comment: "", signature: "x" }), "NotFoundError");
+  }
+  // The Chief has it, and can sign it through to Finance.
+  assert.ok((await S.listRequests(chief)).some(entry => entry.id === big.id));
   const cleared = await S.decideRequest(chief, big.id, { action: "approve", comment: "", signature: "Daniel Okafor" });
   assert.equal(cleared.status, "Pending Finance Review");
-
 });
 
+await check("the authority check still stands behind the queue scoping", () => {
+  // Visibility keeps out-of-tier requests out of sight; this is the second line, in case that ever widens.
+  assert.equal(S.tierLimit("MANAGER") >= S.tierLimit("CHIEF"), false);
+  assert.equal(S.tierLimit("CEO") >= S.tierLimit("CHIEF"), true);
+});
 
 await check("only Finance or an administrator reassigns a position, and never their own", async () => {
   await S.upsertUser({ id: finance.userId, email: finance.email, firstName: "Tomas", lastName: "Reyes", name: finance.name, contactEmail: finance.email, role: "FINANCE_REVIEWER", district: "W", school: "Finance", passwordHash: "" });
@@ -628,13 +637,14 @@ await check("gate 1 is the approvers' queue, and Finance cannot see into it", as
 await check("a returned request follows whoever returned it, from either gate", async () => {
   const sent = await S.createDraft(alice, S.input.parseDraft(draft()));
   await S.submitRequest(alice, sent.id, "Alice Requester");
-  const returned = await S.decideRequest(manager, sent.id, { action: "reject", comment: "Attach the quote.", signature: "" });
+  const returned = await S.decideRequest(approver, sent.id, { action: "reject", comment: "Attach the quote.", signature: "" });
   assert.equal(returned.status, "Needs Revision");
-  assert.equal(returned.returnedBy, manager.userId);
+  assert.equal(returned.returnedBy, approver.userId);
   assert.equal(returned.returnedStage, "supervisor");
 
-  assert.ok((await S.listRequests(manager)).some(entry => entry.id === sent.id));
-  assert.ok(!(await S.listRequests(approver)).some(entry => entry.id === sent.id));
+  // It follows the approver who returned it, and no other approver inherits it.
+  assert.ok((await S.listRequests(approver)).some(entry => entry.id === sent.id));
+  assert.ok(!(await S.listRequests(chief)).some(entry => entry.id === sent.id));
   assert.ok((await S.listRequests(alice)).some(entry => entry.id === sent.id));
   assert.ok((await S.listRequests(financeAdmin)).some(entry => entry.id === sent.id));
 

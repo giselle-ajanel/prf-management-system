@@ -32,6 +32,8 @@ export type SupervisorReviewProps = {
   title?: string;
   approveLabel?: string;
   rejectLabel?: string;
+  /** A refusal from the server. Shown on this screen, because that is where the action was taken. */
+  error?: string;
 };
 
 export const FINANCE_REVIEW_CHECKLIST = [
@@ -79,6 +81,7 @@ export function SupervisorReview({
   title = gate === "finance" ? "Finance review" : "Review request",
   approveLabel = gate === "finance" ? "✓ Approve for Payment" : "✓ Approve & Electronically Sign",
   rejectLabel = gate === "finance" ? "Reject / Return" : "Reject / Request Revision",
+  error = "",
 }: SupervisorReviewProps) {
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
@@ -142,6 +145,7 @@ export function SupervisorReview({
             message={`"${request.fundingCode}" was typed rather than chosen from the workbook. Confirm it is a valid code for this site and period.`}
           />
         )}
+        {error && <RuleBanner tone="blocked" title="That could not be completed" message={error} />}
         {blocked && (
           <RuleBanner
             tone="blocked"
