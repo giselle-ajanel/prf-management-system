@@ -571,7 +571,7 @@ export default function PurchaseRequestHub() {
 
     {current==="profile"&&profile&&<ProfileSettings
       profile={{firstName:profile.firstName,lastName:profile.lastName,email:profile.email,contactEmail:profile.contactEmail}}
-      roleLabel={ROLE_LABELS[profile.role]} onSave={fields=>void submitProfile(fields)}
+      roleLabel={positionLabel(profile.role,profile.tier,profile.viewer)} onSave={fields=>void submitProfile(fields)}
       notice={profileNotice} error={profileError}
       directory={directory?directory.map(entry=>({id:entry.id,name:entry.name,email:entry.email,role:entry.role})):undefined}
       roleOptions={(Object.keys(ROLE_LABELS) as Role[]).map(value=>({value,label:ROLE_LABELS[value]}))}

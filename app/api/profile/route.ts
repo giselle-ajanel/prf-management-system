@@ -17,6 +17,8 @@ export const GET = authenticated({ name: "profile.get" }, async ({ session }) =>
       email: session.email,
       contactEmail: user?.contactEmail || session.email,
       role: session.role,
+      tier: session.tier,
+      viewer: session.viewer,
       district: session.district,
       school: session.school,
     },
@@ -33,5 +35,12 @@ export const PUT = authenticated({ name: "profile.update", mutation: true }, asy
   // Carry the new name onto the session cookie, so the header, the approval signature and the audit trail
   // all show it from the very next request rather than after the next sign-in.
   session.name = user.name;
-  return json({ profile: { firstName: user.firstName, lastName: user.lastName, email: user.email, contactEmail: user.contactEmail, role: user.role } });
+  // Tier and viewer profile travel with the role, or the panel would fall back to "Approver" and lose the
+  // band the person actually signs at.
+  return json({
+    profile: {
+      firstName: user.firstName, lastName: user.lastName, email: user.email,
+      contactEmail: user.contactEmail, role: user.role, tier: user.tier, viewer: user.viewer,
+    },
+  });
 });
