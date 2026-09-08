@@ -66,8 +66,10 @@ async function appBundle(options){
   await build({entryPoints:[at("scripts","standalone-entry.tsx")],outfile,bundle:true,platform:"browser",format:"iife",target:["chrome109","edge109","firefox115","safari16"],jsx:"automatic",minify:true,legalComments:"none",
     // The store is written for Node; these four swaps are the whole of what the browser needs, which is
     // why the demo can run the real rules instead of a reimplementation of them.
-    alias:{"server-only":shim("empty.js"),"node:fs/promises":shim("node-fs.js"),"node:path":shim("node-path.js"),"node:crypto":shim("node-crypto.js")},
-    define:{"process.env.NODE_ENV":'"production"',"process.env.PRF_STORE_PATH":'""',__ACCOUNTING_PAYLOAD__:JSON.stringify({site:"All FY27 sites",scope:"all",options}),__DEMO_SEED__:JSON.stringify(demoSeed())},
+    // The workbook reader is reachable only through the coding check, which is satisfied from the baked-in
+    // rows below rather than by parsing a spreadsheet in a browser tab.
+    alias:{"server-only":shim("empty.js"),"node:fs/promises":shim("node-fs.js"),"node:path":shim("node-path.js"),"node:crypto":shim("node-crypto.js"),"read-excel-file/node":shim("xlsx.js")},
+    define:{"process.env.NODE_ENV":'"production"',"process.env.PRF_STORE_PATH":'""',"process.env.PRF_SKIP_CODING_CHECK":'"true"',__ACCOUNTING_PAYLOAD__:JSON.stringify({site:"All FY27 sites",scope:"all",options}),__DEMO_SEED__:JSON.stringify(demoSeed())},
     logLevel:"warning"});
   return fs.readFile(outfile,"utf8");
 }

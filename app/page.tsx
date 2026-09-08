@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActionRow, AppFooter, AppHeader, ConfirmDialog, Finance, Hero, LoginScreen, MonthFilter, NotificationBell, PageHead, ProfileSettings,
+  ActionRow, AppFooter, AppHeader, ConfirmDialog, CustomFields, Finance, Hero, LoginScreen, MonthFilter, NotificationBell, PageHead, ProfileSettings,
   QueueItem, RequestForm, RequestModal, RequestTrail, ReviewPanel, SessionDialog, Summary, SupervisorReview,
   TipPanel, SCHOOL_TAB,
   amountOf, markAllRead, money, monthLabel, notify, siteKeyOf, vague,
@@ -10,12 +10,14 @@ import {
   type Request, type Status, type View,
 } from "@ds";
 import {
-  ROLE_LABELS, SessionEndedError, assignRole, canExport, canRequest, createRequest, decideRequest as decidePrf,
+  ROLE_LABELS, SessionEndedError, addMasterOption, assignRole, canExport, canRequest, createRequest,
+  decideRequest as decidePrf, fetchChoices, fetchMasterData, setMasterOptionActive,
   deleteRequest as deletePrf, fetchNotifications, fetchRequests, financeReview, getProfile, getSession,
   isAdmin, isApprover as roleApproves, isFinance, listUsers, login, logout,
   markNotificationsRead as markRead, positionLabel, removeAttachment, saveProfile, seesRegister,
   attachmentUrl, maxUploadBytes, submitRequest as submitPrf, toViewRequest, updateRequest, uploadAttachment,
   VIEWER_LABELS,
+  type Choices, type MasterData, type MasterOption,
   type DirectoryUser, type Profile, type Role, type ServerNotification, type SessionInfo,
 } from "@/lib/prf-client";
 
@@ -118,6 +120,10 @@ export default function PurchaseRequestHub() {
   const [demoAccounts,setDemoAccounts] = useState<{label:string;email:string;password:string}[]>([]);
   const [profileNotice,setProfileNotice] = useState(""); const [profileError,setProfileError] = useState("");
   const [decisionError,setDecisionError] = useState("");
+  // The options every dropdown offers, and — for an administrator — the full list including removed ones.
+  const [choices,setChoices] = useState<Choices>({sites:[],funding:[],clubs:[],transactionTypes:[]});
+  const [master,setMaster] = useState<MasterData|null>(null);
+  const [masterNotice,setMasterNotice] = useState(""); const [masterError,setMasterError] = useState("");
   const [attachmentError,setAttachmentError] = useState(""); const [attachmentBusy,setAttachmentBusy] = useState(false);
   const [attachments,setAttachments] = useState<{id:string;name:string;size:number;type:string}[]>([]);
   const [editingId,setEditingId] = useState<string|null>(null); const [accounting,setAccounting] = useState<AccountingCode[]>([]); const [accountingStatus,setAccountingStatus] = useState("Loading every active FY27 site…"); const [lastSaved,setLastSaved] = useState("");
@@ -181,6 +187,8 @@ export default function PurchaseRequestHub() {
   const refresh = async () => {
     const rows = await guard(fetchRequests);
     if(rows) setRequests(rows.map(toViewRequest));
+    const options = await fetchChoices().catch(()=>null);
+    if(options) setChoices(options);
     await loadNotifications();
   };
 
@@ -360,9 +368,12 @@ export default function PurchaseRequestHub() {
     setProfileNotice(""); setProfileError("");
     const loaded = await guard(getProfile);
     if(loaded) setProfile(loaded);
-    // The directory is an administrator's tool; for anyone else the request would be refused anyway, so
-    // it is never made.
-    if(user&&isAdmin(user.role)){ const rows = await listUsers().catch(()=>null); if(rows) setDirectory(rows) }
+    // Both of these are administrator tools; for anyone else the request would be refused anyway, so it is
+    // never made.
+    if(user&&isAdmin(user.role)){
+      const rows = await listUsers().catch(()=>null); if(rows) setDirectory(rows);
+      const data = await fetchMasterData().catch(()=>null); if(data) setMaster(data.master);
+    }
   };
 
   const submitProfile = async (fields:{firstName:string;lastName:string;contactEmail:string}) => {
@@ -387,6 +398,40 @@ export default function PurchaseRequestHub() {
     } catch(error) {
       if(error instanceof SessionEndedError){ endLocalSession(error.message); return }
       setProfileError(error instanceof Error?error.message:"That position could not be changed");
+    }
+  };
+
+  // ---- master data -----------------------------------------------------------------------------------
+
+  const refreshMaster = async () => {
+    const data = await fetchMasterData().catch(()=>null);
+    if(data){ setMaster(data.master); setChoices(data.choices) }
+  };
+
+  const addOption = async (category:string, entry:{label:string;code:string}) => {
+    setMasterNotice(""); setMasterError("");
+    try {
+      const added = await addMasterOption(category,entry.label,entry.code);
+      await refreshMaster();
+      setMasterNotice(`${added.option.label} is now available to requesters.`);
+    } catch(error) {
+      if(error instanceof SessionEndedError){ endLocalSession(error.message); return }
+      setMasterError(error instanceof Error?error.message:"That could not be added");
+    }
+  };
+
+  const setOptionActive = async (category:string, option:{id:string;key?:string;label:string}, active:boolean) => {
+    setMasterNotice(""); setMasterError("");
+    try {
+      // A workbook row has no record of its own, so it is switched off by key; an added one by id.
+      await setMasterOptionActive(category, option.key?{key:option.key}:{id:option.id}, active);
+      await refreshMaster();
+      setMasterNotice(active
+        ? `${option.label} is available again.`
+        : `${option.label} is hidden from new requests. Existing PRFs keep it.`);
+    } catch(error) {
+      if(error instanceof SessionEndedError){ endLocalSession(error.message); return }
+      setMasterError(error instanceof Error?error.message:"That could not be changed");
     }
   };
 
@@ -534,11 +579,43 @@ export default function PurchaseRequestHub() {
       currentUserId={directory?.find(entry=>entry.email===profile.email)?.id}
     />}
 
+    {/* Master data management. Rendered only for a Finance Administrator, and the routes behind it refuse
+        everyone else regardless of what the interface shows. */}
+    {current==="profile"&&profile&&master&&isAdmin(profile.role)&&<section className="page profilePage">
+      <CustomFields
+        notice={masterNotice} error={masterError}
+        onAdd={(category,entry)=>void addOption(category,entry)}
+        onSetActive={(category,option,active)=>void setOptionActive(category,{id:option.id,key:option.key,label:option.label},active)}
+        categories={[
+          { id:"sites", title:"Sites", noun:"Site", hasCode:true,
+            blurb:"School sites and departments a requester can charge to. The FY27 workbook supplies these; anything added here joins them. Codes beginning 99 are retired and never offered.",
+            options:[
+              ...choices.sites.map(site=>({id:site.key,key:site.key,label:site.label,code:site.code,active:true,source:"workbook" as const})),
+              ...master.sites.filter(o=>!o.active).map(o=>({id:o.id,label:o.label,code:o.code,active:false,source:"added" as const})),
+            ]},
+          { id:"funding", title:"Funding Sources", noun:"Funding source",
+            blurb:"Grants, contracts and fiscal-period streams. Adding one here makes it selectable; removing one hides it from new requests and leaves it on the PRFs already charged to it.",
+            options:[
+              ...choices.funding.map(name=>({id:name,key:name,label:name,active:true,source:"workbook" as const})),
+              ...master.funding.filter(o=>!o.active).map(o=>({id:o.id,label:o.label,active:false,source:"added" as const})),
+            ]},
+          { id:"clubs", title:"Clubs", noun:"Club",
+            blurb:"Club classifications offered on each line of a request.",
+            options:master.clubs.map(o=>({id:o.id,label:o.label,active:o.active,source:"added" as const}))},
+          { id:"transactionTypes", title:"Transaction Types", noun:"Transaction type",
+            blurb:"How a purchase is paid — the choices on the payment block of the form.",
+            options:master.transactionTypes.map(o=>({id:o.id,label:o.label,active:o.active,source:"added" as const}))},
+        ]}
+      />
+    </section>}
+
     {current==="finance"&&isApprover&&<Finance requests={filtered} all={requests} filters={filters} setFilters={setFilters} onOpen={setSelected} districts={districts} canExport={canExport(role,user.viewer)}/>}
 
     <AppFooter/>
 
-    {creating&&canRequest(role)&&<RequestForm form={form} setForm={setForm} notice={notice} noticeTone={noticeTone} accounting={accounting} accountingStatus={accountingStatus} lastSaved={lastSaved} dirty={dirty} onClose={closeEditor} onSave={()=>void saveNativeDraft()} onProceed={()=>void submitNative()}
+    {creating&&canRequest(role)&&<RequestForm form={form} setForm={setForm} notice={notice} noticeTone={noticeTone}
+      clubs={choices.clubs}
+      paymentTypes={choices.transactionTypes.length?choices.transactionTypes.map(type=>[type,type] as [string,string]):undefined} accounting={accounting} accountingStatus={accountingStatus} lastSaved={lastSaved} dirty={dirty} onClose={closeEditor} onSave={()=>void saveNativeDraft()} onProceed={()=>void submitNative()}
       onDelete={editingId?()=>{const draft=requests.find(request=>request.id===editingId);if(draft)askDelete(draft)}:undefined}
       attachments={attachments} onAttach={files=>void attachFiles(files)} onRemoveAttachment={id=>void detachFile(id)}
       attachmentHref={editingId?file=>attachmentUrl(editingId,file):undefined}

@@ -20,7 +20,12 @@ import {
   findUserByEmail,
   getAttachment,
   getRequest,
+  addMasterOption,
+  deactivateMasterOption,
   listAccountLog,
+  listMasterData,
+  reactivateMasterOption,
+  seedMasterData,
   listNotifications,
   listRequests,
   listUsers,
@@ -29,6 +34,7 @@ import {
   updateProfile,
   updateDraft,
   assignRole,
+  isAdmin,
   type Actor,
   type StoredUser,
 } from "../lib/store";
@@ -239,6 +245,34 @@ const ROUTES: { method: string; pattern: RegExp; auth: boolean; run: Handler }[]
       return ok({ deleted: true });
     },
   },
+  {
+    method: "GET", pattern: /^\/api\/master-data$/, auth: true,
+    run: async ({ actor, url }) =>
+      url.searchParams.get("manage") === "1"
+        ? isAdmin(actor!.role)
+          ? ok({ master: await listMasterData(), choices: await offlineChoices() })
+          : ok({ error: "You do not have access to this area" }, 403)
+        : ok({ choices: await offlineChoices() }),
+  },
+  {
+    method: "POST", pattern: /^\/api\/master-data$/, auth: true,
+    run: async ({ actor, body }) => ok({
+      option: await addMasterOption(actor!, body.category as never, {
+        label: line(body.label, "Name", 160),
+        code: line(body.code, "Code", 40, false),
+      }),
+    }, 201),
+  },
+  {
+    method: "PUT", pattern: /^\/api\/master-data$/, auth: true,
+    run: async ({ actor, body }) => {
+      const category = body.category as never;
+      if (body.active === true) await reactivateMasterOption(actor!, category, String(body.key || ""));
+      else if (body.id) await deactivateMasterOption(actor!, category, { id: String(body.id) });
+      else await deactivateMasterOption(actor!, category, { key: String(body.key || "") });
+      return ok({ master: await listMasterData(), choices: await offlineChoices() });
+    },
+  },
   { method: "GET", pattern: /^\/api\/notifications$/, auth: true, run: async ({ actor }) => ok({ notifications: await listNotifications(actor!) }) },
   { method: "POST", pattern: /^\/api\/notifications$/, auth: true, run: async ({ actor }) => { await markNotificationsRead(actor!); return ok({ read: true }); } },
   {
@@ -266,8 +300,46 @@ const ROUTES: { method: string; pattern: RegExp; auth: boolean; run: Handler }[]
   },
 ];
 
+/**
+ * The site and funding rows baked in at build time, standing in for the workbook the server parses.
+ * Assigned before any request is served.
+ */
+let bakedRows: { siteKey: string; siteName: string; siteCode: string; fundingSource: string }[] = [];
+
+/** The offline twin of lib/master-data.activeChoices, over the baked rows instead of the workbook. */
+async function offlineChoices() {
+  await seedMasterData();
+  const master = await listMasterData();
+  const suppressed = new Set(master.suppressed);
+
+  const sites = new Map<string, { key: string; label: string; code: string }>();
+  for (const row of bakedRows) {
+    if (suppressed.has(row.siteKey)) continue;
+    if (!sites.has(row.siteKey)) sites.set(row.siteKey, { key: row.siteKey, label: row.siteName, code: row.siteCode });
+  }
+  for (const option of master.sites.filter(o => o.active)) {
+    const key = `${option.code || ""}|${option.label}`;
+    if (!suppressed.has(key)) sites.set(key, { key, label: option.label, code: option.code || "" });
+  }
+
+  const funding = new Set<string>();
+  for (const row of bakedRows) if (row.fundingSource && !suppressed.has(row.fundingSource)) funding.add(row.fundingSource);
+  for (const option of master.funding.filter(o => o.active)) if (!suppressed.has(option.label)) funding.add(option.label);
+
+  return {
+    sites: [...sites.values()].sort((a, b) => a.label.localeCompare(b.label)),
+    funding: [...funding].sort((a, b) => a.localeCompare(b)),
+    clubs: master.clubs.filter(o => o.active).map(o => o.label),
+    transactionTypes: master.transactionTypes.filter(o => o.active).map(o => o.label),
+  };
+}
+
 /** Installs the in-tab backend. Anything that is not an /api/ call falls through to the real fetch. */
-export function installOfflineApi(demoAccounts: { label: string; email: string; password: string }[]): void {
+export function installOfflineApi(
+  demoAccounts: { label: string; email: string; password: string }[],
+  accountingRows: { siteKey: string; siteName: string; siteCode: string; fundingSource: string }[] = [],
+): void {
+  bakedRows = accountingRows;
   const scope = globalThis as {
     __PRF_ATTACHMENT_URL__?: (requestId: string, file: { id: string; type: string }) => string;
     __PRF_MAX_UPLOAD__?: number;

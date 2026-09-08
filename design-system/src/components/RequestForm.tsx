@@ -278,6 +278,8 @@ export type RequestFormProps = {
   groupOrder?: string[];
   paymentTypes?: [string, string][];
   expenseTypes?: string[];
+  /** Administered club options. Empty until the settings panel has some. */
+  clubs?: string[];
   /** Brand lines in the printed form header, one per line. */
   brandLines?: string[];
   /** Dialog title. */
@@ -336,6 +338,7 @@ export function RequestForm({
   groupOrder = SITE_GROUP_ORDER,
   paymentTypes = DEFAULT_PAYMENT_TYPES,
   expenseTypes = DEFAULT_EXPENSE_TYPES,
+  clubs = [],
   brandLines = ["WOODCRAFT", "RANGERS"],
   title = "Woodcraft Rangers Purchase Request Form",
   requirements = [
@@ -379,25 +382,7 @@ export function RequestForm({
    * There is no site code to assign — Finance issues those — so the entry is flagged instead, and the
    * funding field is unlocked for free text since a site the workbook has never seen has no funding rows.
    */
-  const enterCustomSite = (name: string) => {
-    const typed = name.trim();
-    if (!typed) return;
-    update({
-      siteKey: siteKeyOf("", typed),
-      siteCode: "",
-      siteName: typed,
-      school: typed,
-      fundingCode: "",
-      region: "",
-      customSite: true,
-      customFunding: false,
-    });
-  };
 
-  const enterCustomFunding = (name: string) => {
-    const typed = name.trim();
-    if (typed) update({ fundingCode: typed, customFunding: true });
-  };
   const updateLine = (index: number, key: string, value: string) => {
     const lineItems = form.lineItems.map((line, i) => (i === index ? { ...line, [key]: value } : line)),
       amount = lineItems.reduce((sum, line) => sum + amountOf(line.amount), 0),
@@ -545,12 +530,7 @@ export function RequestForm({
               value={siteKey}
               options={siteOptions}
               onChange={selectSite}
-              allowCustom
-              customLabel="+ Enter Custom / Unlisted Site"
-              onCustom={enterCustomSite}
-              isCustom={Boolean(form.customSite)}
-              customTag="custom site"
-              placeholder="Search all sites by name or code, or type an unlisted one…"
+              placeholder="Search approved sites by name or code…"
             />
             {message("site")}
             </div>
@@ -561,11 +541,6 @@ export function RequestForm({
               options={fundingOptions}
               onChange={value => update({ fundingCode: value, customFunding: false })}
               // A custom site has no workbook funding rows, so the field is unlocked for free text.
-              allowCustom
-              customLabel="+ Enter Custom / Unlisted Funding Source"
-              onCustom={enterCustomFunding}
-              isCustom={Boolean(form.customFunding)}
-              customTag="custom funding"
               disabled={!siteKey && !form.customSite}
               placeholder={
                 form.customSite
@@ -684,7 +659,23 @@ export function RequestForm({
                       />
                     </td>
                     <td>
-                      <input value={line.club} onChange={event => updateLine(index, "club", event.target.value)} />
+                      <select
+                        value={line.club}
+                        onChange={event => updateLine(index, "club", event.target.value)}
+                        aria-label={`Item ${index + 1} club`}
+                      >
+                        <option value="">—</option>
+                        {clubs.map(club => (
+                          <option key={club} value={club}>
+                            {club}
+                          </option>
+                        ))}
+                        {/* A club that was switched off after this PRF was written still has to appear,
+                            or reopening an old draft would silently blank the value. */}
+                        {line.club && !clubs.includes(line.club) && (
+                          <option value={line.club}>{line.club} (inactive)</option>
+                        )}
+                      </select>
                     </td>
                     <td>
                       <input value={line.splitSite} onChange={event => updateLine(index, "splitSite", event.target.value)} />

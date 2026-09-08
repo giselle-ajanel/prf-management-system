@@ -13,7 +13,12 @@ import type { DraftInput, StoredLine } from "./store";
 // server code cannot import the client component barrel. test/authz.mjs asserts the two stay identical, so
 // adding an expense type in one place and not the other fails the suite rather than the user's submission.
 
-export const PAYMENT_TYPES = ["divvy", "systems", "direct"] as const;
+/**
+ * The three keys the payment radio used before transaction types became administered data. Kept so a PRF
+ * written then still parses; new submissions carry the label an administrator configured, and either way
+ * the value is checked against the active list before it is stored.
+ */
+export const LEGACY_PAYMENT_TYPES = ["divvy", "systems", "direct"] as const;
 
 export const EXPENSE_TYPES = [
   "Program Supplies",
@@ -64,7 +69,8 @@ export function parseDraft(body: unknown): DraftInput {
     school: line(payload.school, "Site", 200, false),
     siteCode: line(payload.siteCode, "Site code", 40, false),
     fundingCode: line(payload.fundingCode, "Funding source", 160, false),
-    paymentType: optionalOneOf(payload.paymentType, "Payment type", PAYMENT_TYPES),
+    // Validated against the administered list rather than a constant here — see assertActiveCoding.
+    paymentType: line(payload.paymentType, "Transaction type", 80, false),
     expenseType: optionalOneOf(payload.expenseType, "Expense type", EXPENSE_TYPES),
     customSite: payload.customSite === true,
     customFunding: payload.customFunding === true,

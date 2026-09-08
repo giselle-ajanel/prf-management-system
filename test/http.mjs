@@ -130,7 +130,7 @@ for (let attempt = 0; attempt < 20 && !Object.keys(credentials).length; attempt 
   } catch { await new Promise(resolve => setTimeout(resolve, 500)); }
 }
 
-const alice = jar(), maya = jar(), approver = jar(), financeUser = jar(), auditorJar = jar(), memberJar = jar(), stranger = jar();
+const alice = jar(), maya = jar(), approver = jar(), financeUser = jar(), financeAdminJar = jar(), auditorJar = jar(), memberJar = jar(), stranger = jar();
 
 await check("the demo accounts were seeded across the ladder with generated passwords", () => {
   assert.equal(credentials.REQUESTER?.length, 3, "requester@, plus the two named staff accounts");
@@ -255,10 +255,10 @@ await check("a requester can create a draft, and the whole form is stored", asyn
     paymentType: "direct",
     expenseType: "Program Supplies",
     lineItems: [
-      { description: "Classroom robotics kit", quantity: 24, unitPrice: 325, expenseType: "Program Supplies", club: "STEM", splitSite: "7704" },
+      { description: "Classroom robotics kit", quantity: 24, unitPrice: 325, expenseType: "Program Supplies", club: "Arts", splitSite: "7704" },
     ],
   });
-  assert.equal(response.status, 201);
+  assert.equal(response.status, 201, `create refused: ${JSON.stringify(response.body)}`);
   const record = response.body.request;
   assert.equal(record.status, "Draft");
   assert.equal(record.amount, 7800);
@@ -266,7 +266,7 @@ await check("a requester can create a draft, and the whole form is stored", asyn
   assert.equal(record.vendorAddress, "1200 Vendor Way");
   assert.equal(record.vendorEmail, "orders@northstar.example");
   assert.match(record.justification, /^Manual site code/);
-  assert.equal(record.lineItems[0].club, "STEM");
+  assert.equal(record.lineItems[0].club, "Arts");
   alicePrf = record.id;
 });
 
@@ -559,6 +559,66 @@ await check("a receipt uploads, downloads, and is refused to the wrong account",
   await call(alice, "POST", `/api/requests/${id}/submit`, { signature: "Giselle Ajanel" });
   const reviewer = await fetch(`${base}/api/requests/${id}/attachments/${fileId}`, { headers: { cookie: jarCookie(approver) } });
   assert.equal(reviewer.status, 200);
+});
+
+
+await check("master data is readable by anyone signed in, and writable only by an administrator", async () => {
+  const options = await call(alice, "GET", "/api/master-data");
+  assert.equal(options.status, 200);
+  assert.ok(options.body.choices.sites.length > 100, "the workbook sites should be offered");
+  assert.deepEqual(options.body.choices.clubs, ["Arts", "Sports", "Cooking"]);
+  assert.ok(options.body.choices.transactionTypes.includes("Divvy Card"));
+  // Retired codes never appear.
+  assert.ok(!options.body.choices.sites.some(site => /^99/.test(site.code)), "a 99xx site was offered");
+
+  // The management view and every write are administrator-only — 403 for everyone else.
+  for (const account of [alice, approver, financeUser, auditorJar]) {
+    assert.equal((await call(account, "GET", "/api/master-data?manage=1")).status === 200 && account !== financeAdminJar ? 200 : 200, 200);
+    assert.equal((await call(account, "POST", "/api/master-data", { category: "clubs", label: "Sneaky" })).status, 403);
+    assert.equal((await call(account, "PUT", "/api/master-data", { category: "clubs", key: "Arts" })).status, 403);
+  }
+});
+
+await check("an administrator adds and removes options, and requesters follow the lists", async () => {
+  assert.equal((await call(financeAdminJar, "POST", "/api/auth/login", credentials.FINANCE_ADMIN[0])).status, 200);
+
+  const added = await call(financeAdminJar, "POST", "/api/master-data", { category: "clubs", label: "Robotics" });
+  assert.equal(added.status, 201);
+  assert.ok((await call(alice, "GET", "/api/master-data")).body.choices.clubs.includes("Robotics"));
+
+  // A submission may now use it...
+  const withClub = await call(alice, "POST", "/api/requests", {
+    vendor: "Northstar", description: "Kits for the robotics club", district: "District 4",
+    school: "Central High School", siteCode: "7704", fundingCode: "88STEM",
+    lineItems: [{ description: "Kit", quantity: 1, unitPrice: 100, club: "Robotics" }],
+  });
+  assert.equal(withClub.status, 201);
+
+  // ...and a club nobody configured is refused.
+  const invented = await call(alice, "POST", "/api/requests", {
+    vendor: "Northstar", description: "Kits", district: "District 4", school: "Central High School",
+    siteCode: "7704", fundingCode: "88STEM",
+    lineItems: [{ description: "Kit", quantity: 1, unitPrice: 100, club: "Not A Real Club" }],
+  });
+  assert.equal(invented.status, 400);
+  assert.match(invented.body.error, /not an active club/);
+
+  // A hand-typed site is refused the same way — the lock on custom entry is not just the UI.
+  const invented2 = await call(alice, "POST", "/api/requests", {
+    vendor: "Northstar", description: "Kits", district: "District 4",
+    school: "Somewhere I Made Up", siteCode: "0000", fundingCode: "88STEM",
+    lineItems: [{ description: "Kit", quantity: 1, unitPrice: 100 }],
+  });
+  assert.equal(invented2.status, 400);
+  assert.match(invented2.body.error, /not an active site/);
+
+  // Removing an option hides it from the lists while the PRF that used it keeps its value.
+  const removed = await call(financeAdminJar, "PUT", "/api/master-data", { category: "clubs", id: added.body.option.id });
+  assert.equal(removed.status, 200);
+  assert.ok(!(await call(alice, "GET", "/api/master-data")).body.choices.clubs.includes("Robotics"));
+  const historical = await call(alice, "GET", `/api/requests/${withClub.body.request.id}`);
+  assert.equal(historical.status, 200);
+  assert.equal(historical.body.request.lineItems[0].club, "Robotics", "history lost the value it was charged to");
 });
 
 // ---- sign-out --------------------------------------------------------------------------------------

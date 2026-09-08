@@ -142,6 +142,24 @@ performing it. Hiding a button changes nothing about what the API will do:
 - Creating a PRF is a requester capability. An approver who needs to buy something signs in with their own
   requester account rather than being author and authoriser on one record.
 
+## Master data
+
+Every option a requester can choose — site, funding source, club, transaction type — comes from a
+controlled list. There is no free-text entry: the site and funding fields are searchable dropdowns over
+approved values, club is a select, and a submission carrying anything not on the current lists is refused
+by the server, not merely by the form.
+
+Finance Administrators manage those lists under **Profile → Custom Fields**, in four tabs. Sites and
+funding sources start from the FY27 workbook and can be added to; clubs and transaction types are held
+entirely here, seeded with Arts / Sports / Cooking and Divvy Card / Reimbursement / Purchase Order /
+Direct Vendor Invoice.
+
+**Removing an option deactivates it; nothing is deleted.** An option that closes leaves tomorrow's
+dropdowns and stays on the PRFs already charged to it, because a purchase approved in March has to keep
+rendering the funding source it was charged to. Reopening an option restores the same record rather than
+creating a second one, and every add and removal is written to the account log. The panel and the routes
+behind it are Finance Administrator only — everyone else gets 403.
+
 ## Attachments and notifications
 
 Supporting documents — receipts, vendor quotes, invoices, W-9s — are attached below the line-item grid by

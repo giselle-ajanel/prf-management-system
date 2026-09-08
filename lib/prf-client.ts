@@ -245,6 +245,32 @@ export const getProfile = () => send<{ profile: Profile }>("/api/profile").then(
 export const saveProfile = (fields: { firstName: string; lastName: string; contactEmail: string }) =>
   send<{ profile: Profile }>("/api/profile", { method: "PUT", body: JSON.stringify(fields) }).then(p => p.profile);
 
+export type MasterOption = { id: string; label: string; code?: string; active: boolean };
+export type MasterData = {
+  sites: MasterOption[]; funding: MasterOption[]; clubs: MasterOption[]; transactionTypes: MasterOption[];
+  suppressed: string[];
+};
+export type Choices = {
+  sites: { key: string; label: string; code: string }[];
+  funding: string[]; clubs: string[]; transactionTypes: string[];
+};
+
+/** The options a requester may choose from. Any signed-in account may read them; the dropdowns need them. */
+export const fetchChoices = () => send<{ choices: Choices }>("/api/master-data").then(p => p.choices);
+
+/** The full picture including removed entries — the settings panel, Finance Administrators only. */
+export const fetchMasterData = () =>
+  send<{ master: MasterData; choices: Choices }>("/api/master-data?manage=1");
+
+export const addMasterOption = (category: string, label: string, code = "") =>
+  send<{ option: MasterOption }>("/api/master-data", { method: "POST", body: JSON.stringify({ category, label, code }) });
+
+export const setMasterOptionActive = (category: string, target: { id?: string; key?: string }, active: boolean) =>
+  send<{ master: MasterData; choices: Choices }>("/api/master-data", {
+    method: "PUT",
+    body: JSON.stringify({ category, active, ...target }),
+  });
+
 export type DirectoryUser = { id: string; name: string; email: string; contactEmail: string; role: Role; tier?: Tier; viewer?: ViewerProfile };
 
 export const listUsers = () => send<{ users: DirectoryUser[] }>("/api/users").then(p => p.users);

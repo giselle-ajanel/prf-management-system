@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { hashPassword } from "./password";
-import { listUsers, storeDirectory, upsertUser, type Role, type StoredUser, type Tier, type ViewerProfile } from "./store";
+import { listUsers, seedMasterData, storeDirectory, upsertUser, type Role, type StoredUser, type Tier, type ViewerProfile } from "./store";
 
 // First-run demo accounts.
 //
@@ -48,6 +48,8 @@ let seeding: Promise<void> | null = null;
 export async function ensureSeeded(): Promise<void> {
   if (seeding) return seeding;
   seeding = (async () => {
+    // Master data first: the option lists exist independently of whether the demo accounts do.
+    await seedMasterData();
     if ((await listUsers()).length) return;
 
     const created: { user: StoredUser; secret: string }[] = [];

@@ -28,7 +28,11 @@ function seedOnce() {
 }
 
 seedOnce();
-installOfflineApi(__DEMO_SEED__.accounts.map(account => ({ ...account, password: DEMO_PASSWORD })));
+installOfflineApi(
+  __DEMO_SEED__.accounts.map(account => ({ ...account, password: DEMO_PASSWORD })),
+  // The workbook rows, so the offline dropdowns offer the same sites and funding sources as the server.
+  (__ACCOUNTING_PAYLOAD__.options as { siteKey: string; siteName: string; siteCode: string; fundingSource: string }[]) || [],
+);
 
 const accounting = __ACCOUNTING_PAYLOAD__;
 const originalFetch = window.fetch.bind(window);

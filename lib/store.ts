@@ -312,6 +312,42 @@ export type StoredRequest = {
   returnedStage?: "supervisor" | "finance";
 };
 
+/**
+ * One option a requester may choose from — a site, a funding source, a club, a transaction type.
+ *
+ * Master data is never deleted, only deactivated. A funding source that closes has to disappear from
+ * tomorrow's dropdowns and still render correctly on the PRF that spent against it in March, and those two
+ * requirements are only compatible if the record survives.
+ */
+export type MasterOption = {
+  id: string;
+  /** What a requester sees. For a site this is the name; the code is carried alongside. */
+  label: string;
+  code?: string;
+  active: boolean;
+  createdAt: string;
+  createdBy: string;
+};
+
+export type MasterCategory = "sites" | "funding" | "clubs" | "transactionTypes";
+
+export const MASTER_CATEGORIES: MasterCategory[] = ["sites", "funding", "clubs", "transactionTypes"];
+
+export const MASTER_LABEL: Record<MasterCategory, string> = {
+  sites: "Sites",
+  funding: "Funding Sources",
+  clubs: "Clubs",
+  transactionTypes: "Transaction Types",
+};
+
+type MasterData = Record<MasterCategory, MasterOption[]> & {
+  /**
+   * Workbook-derived options an administrator has switched off. The workbook is read-only to us, so a
+   * deactivation of one of its rows is recorded here by key rather than by editing the source.
+   */
+  suppressed: string[];
+};
+
 /** One entry in the account log: a profile rename or a position change, always keyed to the user id. */
 export type AccountEvent = {
   id: string;
@@ -331,8 +367,11 @@ type Database = {
   requests: StoredRequest[];
   notifications: StoredNotification[];
   accountLog: AccountEvent[];
+  master: MasterData;
   revoked: { sid: string; expiresAt: number }[];
 };
+
+const EMPTY_MASTER: MasterData = { sites: [], funding: [], clubs: [], transactionTypes: [], suppressed: [] };
 
 // ---- errors ----------------------------------------------------------------------------------------
 // Thrown by the store, mapped to status codes in lib/api.ts. The store never returns an HTTP concern and
@@ -367,7 +406,7 @@ const storePath = () =>
 /** Where the store lives. Anything else written alongside the data belongs in this directory too. */
 export const storeDirectory = () => path.dirname(storePath());
 
-const EMPTY: Database = { version: 1, users: [], requests: [], notifications: [], accountLog: [], revoked: [] };
+const EMPTY: Database = { version: 1, users: [], requests: [], notifications: [], accountLog: [], master: { ...EMPTY_MASTER }, revoked: [] };
 
 let cache: Database | null = null;
 let queue: Promise<unknown> = Promise.resolve();
@@ -429,6 +468,7 @@ async function readDatabase(): Promise<Database> {
       })),
       notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
       accountLog: Array.isArray(parsed.accountLog) ? parsed.accountLog : [],
+      master: { ...EMPTY_MASTER, ...(parsed.master || {}) },
       revoked: Array.isArray(parsed.revoked) ? parsed.revoked : [],
     };
   } catch (error) {
@@ -793,6 +833,7 @@ export async function createDraft(actor: Actor, input: DraftInput): Promise<Stor
   // Everyone who works here buys things, so every role except a read-only viewer can raise a request. An
   // approver's own request is escalated past them at submission, and they still cannot approve it.
   assertCanMutateRequests(actor);
+  await assertCodingAllowed(input);
   return transaction(database => {
     const id = nextPrfNumber(database.requests);
     const stamp = now();
@@ -820,6 +861,7 @@ export async function createDraft(actor: Actor, input: DraftInput): Promise<Stor
 
 export async function updateDraft(actor: Actor, id: string, input: DraftInput): Promise<StoredRequest> {
   assertCanMutateRequests(actor);
+  await assertCodingAllowed(input);
   return transaction(database => {
     const request = locate(database, actor, id);
     if (request.ownerId !== actor.userId) throw new ForbiddenError("Only the requester can edit this PRF");
@@ -1147,6 +1189,119 @@ export async function getAttachment(actor: Actor, id: string, attachmentId: stri
   return attachment;
 }
 
+// ---- master data -------------------------------------------------------------------------------------
+// The options a requester may choose from, and the only place they change. Administrators add and
+// deactivate; nobody deletes, because a PRF approved last March still has to render the funding source it
+// was charged to.
+
+export async function listMasterData(): Promise<Record<MasterCategory, MasterOption[]> & { suppressed: string[] }> {
+  const database = await readDatabase();
+  return database.master;
+}
+
+/** Active options only — what a dropdown should offer today. */
+export async function activeMasterOptions(category: MasterCategory): Promise<MasterOption[]> {
+  const database = await readDatabase();
+  return database.master[category].filter(option => option.active);
+}
+
+export async function addMasterOption(
+  actor: Actor,
+  category: MasterCategory,
+  input: { label: string; code?: string },
+): Promise<MasterOption> {
+  if (!isAdmin(actor.role)) throw new ForbiddenError("Only Finance administrators manage master data");
+  return transaction(database => {
+    const existing = database.master[category].find(
+      option => option.label.toLowerCase() === input.label.toLowerCase() && (option.code || "") === (input.code || ""),
+    );
+    if (existing) {
+      // Re-adding something that was switched off reactivates it rather than creating a duplicate, which
+      // is what an administrator means when they add back a funding source that reopened.
+      existing.active = true;
+      accountEvent(database, actor, actor.userId, `${MASTER_LABEL[category]} reactivated`, existing.label);
+      return existing;
+    }
+    const option: MasterOption = {
+      id: randomUUID(),
+      label: input.label,
+      code: input.code || undefined,
+      active: true,
+      createdAt: now(),
+      createdBy: actor.name,
+    };
+    database.master[category].push(option);
+    accountEvent(database, actor, actor.userId, `${MASTER_LABEL[category]} added`, option.code ? `${option.label} (${option.code})` : option.label);
+    return option;
+  });
+}
+
+/**
+ * Switches an option off. Never deletes it.
+ *
+ * A workbook-derived option has no record of its own to flag, so its key is added to the suppression list
+ * instead — the effect is the same and the workbook stays the workbook.
+ */
+export async function deactivateMasterOption(
+  actor: Actor,
+  category: MasterCategory,
+  target: { id?: string; key?: string },
+): Promise<void> {
+  if (!isAdmin(actor.role)) throw new ForbiddenError("Only Finance administrators manage master data");
+  await transaction(database => {
+    if (target.id) {
+      const option = database.master[category].find(entry => entry.id === target.id);
+      if (!option) throw new NotFoundError("That option could not be found");
+      option.active = false;
+      accountEvent(database, actor, actor.userId, `${MASTER_LABEL[category]} deactivated`, option.label);
+      return;
+    }
+    const key = (target.key || "").trim();
+    if (!key) throw new FieldError("Option", "Say which option to deactivate");
+    if (!database.master.suppressed.includes(key)) database.master.suppressed.push(key);
+    accountEvent(database, actor, actor.userId, `${MASTER_LABEL[category]} deactivated`, key);
+  });
+}
+
+export async function reactivateMasterOption(actor: Actor, category: MasterCategory, key: string): Promise<void> {
+  if (!isAdmin(actor.role)) throw new ForbiddenError("Only Finance administrators manage master data");
+  await transaction(database => {
+    database.master.suppressed = database.master.suppressed.filter(entry => entry !== key);
+    const option = database.master[category].find(entry => entry.id === key || entry.label === key);
+    if (option) option.active = true;
+    accountEvent(database, actor, actor.userId, `${MASTER_LABEL[category]} reactivated`, key);
+  });
+}
+
+/**
+ * Seeds the lists that have no workbook behind them, plus the sample sites and funding sources the demo
+ * data uses.
+ *
+ * Those samples — Central High School, 88STEM and the rest — are invented, and the FY27 workbook has never
+ * heard of them. Once coding is checked against the active lists they have to be somewhere, and an
+ * administered option is exactly what they are: added here, visible in Custom Fields, removable.
+ *
+ * Idempotent.
+ */
+export async function seedMasterData(): Promise<void> {
+  const database = await readDatabase();
+  if (database.master.clubs.length || database.master.transactionTypes.length) return;
+  await transaction(draft => {
+    const make = (label: string, code?: string): MasterOption => ({
+      id: randomUUID(), label, code, active: true, createdAt: now(), createdBy: "System",
+    });
+    draft.master.clubs = ["Arts", "Sports", "Cooking"].map(label => make(label));
+    draft.master.transactionTypes = [
+      "Divvy Card", "Reimbursement", "Purchase Order", "Direct Vendor Invoice",
+    ].map(label => make(label));
+    draft.master.sites = [
+      ["Central High School", "7704"], ["Lincoln Middle School", "7718"], ["Harbor STEM Academy", "7732"],
+      ["Roosevelt Elementary", "7701"], ["Westview Elementary", "7735"], ["Jefferson Academy", "7709"],
+    ].map(([label, code]) => make(label, code));
+    draft.master.funding = ["88STEM", "WRSHARED", "ELOP27"].map(label => make(label));
+  });
+}
+
 // ---- profiles and role assignment --------------------------------------------------------------------
 
 export type ProfileInput = { firstName: string; lastName: string; contactEmail: string };
@@ -1190,6 +1345,28 @@ export async function assignRole(actor: Actor, userId: string, role: Role): Prom
       accountEvent(database, actor, user.id, "Position changed", `${ROLE_LABEL[previous]} to ${ROLE_LABEL[role]}`);
     }
     return user;
+  });
+}
+
+/**
+ * Refuses coding a requester could not have chosen from the current lists.
+ *
+ * Imported lazily because lib/master-data.ts reads the accounting workbook, and the store is also used by
+ * tests and tools that have no workbook to read. A store with no master data configured admits everything,
+ * which is what an untouched installation should do.
+ */
+async function assertCodingAllowed(input: DraftInput): Promise<void> {
+  if (process.env.PRF_SKIP_CODING_CHECK === "true") return;
+  // Idempotent, and cheap once the store is cached: the lists have to exist before anything is checked
+  // against them, and a request can be the first thing an installation ever does.
+  await seedMasterData();
+  const { assertActiveCoding } = await import("./master-data");
+  await assertActiveCoding({
+    school: input.school,
+    siteCode: input.siteCode,
+    fundingCode: input.fundingCode,
+    clubs: input.lineItems.map(line => line.club || "").filter(Boolean),
+    paymentType: input.paymentType,
   });
 }
 

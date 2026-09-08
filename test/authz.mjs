@@ -26,6 +26,9 @@ await fs.mkdir(buildDir, { recursive: true });
 process.env.PRF_STORE_PATH = path.join(tmp, "store.json");
 process.env.PRF_SESSION_SECRET = "test-secret-that-is-long-enough-to-be-accepted";
 process.env.NODE_ENV = "test";
+// The coding check reads the FY27 workbook, which belongs to the integration suite: test/http.mjs runs a
+// real server against the real file. These checks are about the rules, so the lookup is skipped here.
+process.env.PRF_SKIP_CODING_CHECK = "true";
 
 // ---- bundle the modules under test -----------------------------------------------------------------
 const outfile = path.join(buildDir, "server.mjs");
@@ -50,7 +53,9 @@ await build({
   format: "esm",
   platform: "node",
   jsx: "automatic",
-  external: ["react", "react-dom", "react/jsx-runtime", "next/server", "next/headers"],
+  // The workbook reader is only reachable through the coding check, which is skipped above; leaving it
+  // external keeps its native dependencies out of this bundle.
+  external: ["react", "react-dom", "react/jsx-runtime", "next/server", "next/headers", "read-excel-file", "read-excel-file/node"],
   alias: { "server-only": path.join(here, "stubs", "server-only.js") },
   logOverride: { "ignored-directive": "silent" },
   logLevel: "error",
@@ -108,7 +113,7 @@ const draft = (overrides = {}) => ({
   customSite: false,
   customFunding: false,
   lineItems: [
-    { description: "Classroom robotics kit", quantity: 24, unitPrice: 325, expenseType: "Program Supplies", club: "STEM", splitSite: "7704" },
+    { description: "Classroom robotics kit", quantity: 24, unitPrice: 325, expenseType: "Program Supplies", club: "Arts", splitSite: "7704" },
   ],
   ...overrides,
 });
@@ -159,8 +164,46 @@ await check("parseDraft ignores fields the client is not allowed to set", () => 
   assert.equal(parsed.audit, undefined);
 });
 
-await check("parseDraft refuses a payment type outside the server's own list", () => {
-  assert.throws(() => S.input.parseDraft(draft({ paymentType: "wire-transfer" })), /not a permitted value/);
+await check("master data is administered, and only by a Finance Administrator", async () => {
+  await S.seedMasterData();
+  const seeded = await S.listMasterData();
+  assert.deepEqual(seeded.clubs.map(o => o.label), ["Arts", "Sports", "Cooking"]);
+  assert.deepEqual(seeded.transactionTypes.map(o => o.label), ["Divvy Card", "Reimbursement", "Purchase Order", "Direct Vendor Invoice"]);
+
+  // Everyone else is refused, including an approver and a plain requester.
+  for (const account of [alice, approver, finance, viewer]) {
+    await rejects(() => S.addMasterOption(account, "clubs", { label: "Robotics" }), "Only Finance administrators");
+    await rejects(() => S.deactivateMasterOption(account, "clubs", { id: seeded.clubs[0].id }), "Only Finance administrators");
+  }
+
+  const added = await S.addMasterOption(financeAdmin, "clubs", { label: "Robotics" });
+  assert.equal(added.active, true);
+  assert.ok((await S.activeMasterOptions("clubs")).some(o => o.label === "Robotics"));
+});
+
+await check("removing an option deactivates it and never deletes it", async () => {
+  const before = await S.listMasterData();
+  const cooking = before.clubs.find(o => o.label === "Cooking");
+  await S.deactivateMasterOption(financeAdmin, "clubs", { id: cooking.id });
+
+  const after = await S.listMasterData();
+  // Still on the record...
+  assert.ok(after.clubs.some(o => o.id === cooking.id), "the record was deleted rather than deactivated");
+  assert.equal(after.clubs.find(o => o.id === cooking.id).active, false);
+  // ...and gone from what a dropdown offers.
+  assert.ok(!(await S.activeMasterOptions("clubs")).some(o => o.label === "Cooking"));
+
+  // Adding it back reactivates the same record rather than creating a second one.
+  const restored = await S.addMasterOption(financeAdmin, "clubs", { label: "Cooking" });
+  assert.equal(restored.id, cooking.id);
+  assert.equal((await S.listMasterData()).clubs.filter(o => o.label === "Cooking").length, 1);
+});
+
+await check("every change to master data is written to the account log", async () => {
+  const log = await S.listAccountLog(financeAdmin);
+  assert.ok(log.some(entry => /Clubs added/.test(entry.action)));
+  assert.ok(log.some(entry => /Clubs deactivated/.test(entry.action)));
+  assert.ok(log.every(entry => entry.actorId));
 });
 
 await check("parseDraft leaves documents alone when the client does not mention them", () => {
@@ -177,12 +220,12 @@ await check("a draft round-trips every field the editor holds, not just the head
   assert.equal(saved.vendorEmail, "orders@northstar.example");
   assert.match(saved.justification, /^Site code entered by hand/);
   assert.equal(saved.lineItems[0].expenseType, "Program Supplies");
-  assert.equal(saved.lineItems[0].club, "STEM");
+  assert.equal(saved.lineItems[0].club, "Arts");
   assert.equal(saved.lineItems[0].splitSite, "7704");
 
   const reread = await S.getRequest(alice, saved.id);
   assert.equal(reread.vendorAddress, saved.vendorAddress);
-  assert.equal(reread.lineItems[0].club, "STEM");
+  assert.equal(reread.lineItems[0].club, "Arts");
   await S.deleteDraft(alice, saved.id);
 });
 
@@ -207,9 +250,11 @@ await check("the server's approval ladder matches the design system's tiers", ()
   );
 });
 
-await check("payment and expense vocabularies match the design system's", () => {
-  assert.deepEqual([...S.input.PAYMENT_TYPES], S.DEFAULT_PAYMENT_TYPES.map(([value]) => value));
+await check("expense types still match the design system's list", () => {
+  // Transaction types moved into administered master data, so there is no constant left to compare; the
+  // legacy keys are kept only so a PRF written before that change still parses.
   assert.deepEqual([...S.input.EXPENSE_TYPES], [...S.DEFAULT_EXPENSE_TYPES]);
+  assert.deepEqual([...S.input.LEGACY_PAYMENT_TYPES], S.DEFAULT_PAYMENT_TYPES.map(([value]) => value));
 });
 
 // ---- retired sites and uploaded files ---------------------------------------------------------------

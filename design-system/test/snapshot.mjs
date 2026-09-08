@@ -87,6 +87,27 @@ const cases = [
     error: "payload.exe is a program or script and cannot be attached.",
   })],
   // Profile settings as a requester sees it, and as Finance sees it with the directory attached.
+  // Master data management, as the only role that can reach it sees it.
+  ["CustomFields.sites", () => createElement(ds.CustomFields, {
+    onAdd: noop, onSetActive: noop,
+    categories: [
+      { id: "sites", title: "Sites", noun: "Site", hasCode: true,
+        blurb: "School sites and departments a requester can charge to. Codes beginning 99 are retired and never offered.",
+        options: [
+          { id: "a", key: "7704|Central High School", label: "Central High School", code: "7704", active: true, source: "workbook" },
+          { id: "b", key: "7718|Lincoln Middle School", label: "Lincoln Middle School", code: "7718", active: true, source: "workbook" },
+          { id: "c", label: "Vista Verde Academy", code: "8801", active: false, source: "added" },
+        ] },
+      { id: "funding", title: "Funding Sources", noun: "Funding source", blurb: "Grants, contracts and fiscal-period streams.", options: [] },
+      { id: "clubs", title: "Clubs", noun: "Club", blurb: "Club classifications offered on each line.",
+        options: [
+          { id: "d", label: "Arts", active: true, source: "added" },
+          { id: "e", label: "Sports", active: true, source: "added" },
+          { id: "f", label: "Cooking", active: false, source: "added" },
+        ] },
+      { id: "transactionTypes", title: "Transaction Types", noun: "Transaction type", blurb: "How a purchase is paid.", options: [] },
+    ],
+  })],
   ["ProfileSettings.requester", () => createElement(ds.ProfileSettings, {
     profile: { firstName: "Giselle", lastName: "Ajanel", email: "giselle.ajanel@woodcraftrangers.org", contactEmail: "giselle.ajanel@woodcraftrangers.org" },
     roleLabel: "Requester", onSave: noop,
