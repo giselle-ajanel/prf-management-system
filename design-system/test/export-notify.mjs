@@ -73,7 +73,7 @@ check("filename is filesystem safe",
 const delivered = [];
 ds.setTransport({ name: "test", deliver: n => delivered.push(n) });
 
-const awaiting = ds.sampleRequests.find(r => r.status === "Awaiting Approval");
+const awaiting = ds.sampleRequests.find(r => r.status === "Pending Supervisor Approval");
 const submitted = ds.notify("submitted", awaiting);
 check("submission is addressed to the approver", submitted.audience === "approver", submitted.audience);
 check("approver comes from the amount threshold", submitted.recipient === ds.routeFor(awaiting.amount), submitted.recipient);

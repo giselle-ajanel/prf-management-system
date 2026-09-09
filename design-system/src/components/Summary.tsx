@@ -23,7 +23,9 @@ export type SummaryProps = {
  */
 export function Summary({ requests, month = currentMonth() }: SummaryProps) {
   const drafts = requests.filter(r => r.status === "Draft").length,
-    pending = requests.filter(r => ["Awaiting Approval"].includes(r.status)).length,
+    // In flight at either gate. Counting only the first stage made this tile read zero for every request
+    // that had already been signed and was sitting with Finance.
+    pending = requests.filter(r => r.status === "Pending Supervisor Approval" || r.status === "Pending Finance Review").length,
     approved = requests.filter(r => r.status === "Approved"),
     thisMonth = approved.filter(r => r.approvedAt?.startsWith(month));
   return (

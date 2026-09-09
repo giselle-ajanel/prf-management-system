@@ -139,6 +139,14 @@ const cases = [
   // The register as a non-auditor read-only account sees it: everything readable, no export.
   ["Finance.no-export", () => createElement(ds.Finance, { requests: ds.sampleRequests, all: ds.sampleRequests, filters: ds.emptyFinanceFilters, setFilters: noop, onOpen: noop, districts: ds.sampleDistricts, canExport: false })],
   ["Finance.no-matches", () => createElement(ds.Finance, { requests: [], all: ds.sampleRequests, filters: { ...ds.emptyFinanceFilters, query: "zzz" }, setFilters: noop, onOpen: noop, districts: ds.sampleDistricts })],
+  // Graduated from render-parity: the awaiting tile counts both gates now.
+  ["Summary.populated", () => createElement(ds.Summary, { requests: ds.sampleRequests })],
+  ["Summary.empty", () => createElement(ds.Summary, { requests: [] })],
+  ["Summary.in-flight", () => createElement(ds.Summary, { requests: [
+    { ...awaiting, id: "PRF-FY27-0101" },
+    { ...awaiting, id: "PRF-FY27-0102", status: "Pending Finance Review" },
+    { ...awaiting, id: "PRF-FY27-0103", status: "Draft" },
+  ] })],
   ["QueueItem.awaiting", () => createElement(ds.QueueItem, { request: awaiting, onOpen: noop })],
   ["QueueItem.divvy", () => createElement(ds.QueueItem, { request: { ...awaiting, paymentType: "divvy" }, onOpen: noop })],
   ["PrfNumber.plain", () => createElement(ds.PrfNumber, { id: "PRF-FY27-0001" })],

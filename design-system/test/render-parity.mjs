@@ -65,7 +65,7 @@ const comboOptions = [
 // over behaviour rather than over each side's own sample data.
 const { sampleRequests, sampleDistricts, emptyFinanceFilters } = extracted;
 const drafts = sampleRequests.filter(r => r.status === "Draft");
-const awaiting = sampleRequests.find(r => r.status === "Awaiting Approval");
+const awaiting = sampleRequests.find(r => r.status === "Pending Supervisor Approval");
 
 // The ten props RequestForm originally took. Extracted adds optional ones with defaults, so passing only
 // these exercises the defaults — which is exactly what has to stay identical.
@@ -106,9 +106,9 @@ const cases = [
   ["SearchableCombobox/bare-label", "SearchableCombobox", { label: "", value: "", options: comboOptions, onChange: noop }],
 
   // ---- tier 2 ------------------------------------------------------------------------------------
-  ["Summary/populated", "Summary", { requests: sampleRequests }],
-  ["Summary/empty", "Summary", { requests: [] }],
-  ["Summary/drafts-only", "Summary", { requests: drafts }],
+  // Summary graduated to snapshot.mjs when the two-gate lifecycle arrived: its "awaiting approval" tile
+  // now counts both stages, which the pre-extraction original could not have done. Parity against a
+  // baseline it has deliberately moved past would only ever fail.
   ["RequestTrail/mixed", "RequestTrail", { requests: sampleRequests, onOpen: noop, onResume: noop, title: "Your request trail" }],
   ["RequestTrail/empty", "RequestTrail", { requests: [], onOpen: noop, onResume: noop, title: "All requests" }],
   ["RequestTrail/drafts-only", "RequestTrail", { requests: drafts, onOpen: noop, onResume: noop, title: "Open drafts" }],

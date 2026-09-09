@@ -32,7 +32,7 @@ export type RequestModalProps = {
  *     onClose={() => setSelected(null)}
  *     auditOpen={auditOpen}
  *     setAuditOpen={setAuditOpen}
- *     canApprove={selected.status === "Awaiting Approval"}
+ *     canApprove={selected.status === "Pending Supervisor Approval"}
  *     onAction={approve}
  *   />
  * )}
