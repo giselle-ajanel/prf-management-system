@@ -40,7 +40,22 @@ const SEED_USERS: SeedUser[] = [
   { email: "assistant@woodcraftrangers.org", firstName: "Leo", lastName: "Barnes", role: "VIEW_ONLY", viewer: "ASSISTANT", district: "Woodcraft", school: "Executive" },
 ];
 
-const password = () => randomBytes(12).toString("base64url");
+/**
+ * A demo password someone can read off a screen and type without a mistake.
+ *
+ * The alphabet leaves out every character that looks like another one in a typical font: no 0/O/o, no
+ * 1/l/I. A generated password containing "1oawzlleyp" is technically fine and practically a trap — it cost
+ * a real sign-in, because "l" and "1" are the same shape to a reader.
+ *
+ * 16 characters from a 52-character alphabet is about 91 bits, which is far past what a demo account with
+ * no real data behind it needs.
+ */
+const UNAMBIGUOUS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+
+const password = () => {
+  const bytes = randomBytes(16);
+  return Array.from(bytes, byte => UNAMBIGUOUS[byte % UNAMBIGUOUS.length]).join("");
+};
 
 let seeding: Promise<void> | null = null;
 

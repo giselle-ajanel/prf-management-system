@@ -55,7 +55,8 @@ export function LoginScreen({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (busy || !email || !password) return;
-    void onSubmit({ email: email.trim(), password });
+    // Trimmed at both ends: a pasted credential often carries a trailing space or newline.
+    void onSubmit({ email: email.trim(), password: password.trim() });
   };
 
   return (

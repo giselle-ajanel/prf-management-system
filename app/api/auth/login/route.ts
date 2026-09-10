@@ -38,8 +38,12 @@ export async function POST(request: NextRequest) {
       return json({ error: "Request body must be valid JSON" }, { status: 400 });
     }
 
+    // parseEmail already trims and lowercases, so case and stray spaces around the address are handled.
     const address = parseEmail(payload.email);
-    const secret = typeof payload.password === "string" ? payload.password : "";
+    // The password is trimmed at its ends only. Nothing is normalised inside it — that would let a wrong
+    // password through — but a value pasted from a document or a chat message routinely carries a trailing
+    // newline, and refusing a correct password over an invisible character is indefensible.
+    const secret = typeof payload.password === "string" ? payload.password.trim() : "";
     if (!secret) throw new FieldError("Password", "Enter your password");
 
     const byAddress = overLimit(`login:ip:${clientKey(request)}`, BUDGETS.loginAddress);
@@ -62,7 +66,18 @@ export async function POST(request: NextRequest) {
     // separate "no such user" from "wrong password".
     const valid = await verifyPassword(secret, user?.passwordHash);
     if (!user || !valid || !user.passwordHash) {
+      // Development only, and never the password itself: enough to tell "no such account" from "wrong
+      // password" while diagnosing, which the response deliberately will not.
+      if (process.env.NODE_ENV !== "production") {
+        console.warn(
+          `[auth] sign-in refused — address ${JSON.stringify(address)}, account found: ${Boolean(user)}, ` +
+            `password verified: ${valid}, submitted length: ${secret.length}`,
+        );
+      }
       return json({ error: GENERIC_FAILURE }, { status: 401 });
+    }
+    if (process.env.NODE_ENV !== "production") {
+      console.log(`[auth] signed in ${JSON.stringify(address)} as ${user.role}${user.tier ? `/${user.tier}` : ""}`);
     }
 
     forget(`login:ip:${clientKey(request)}`);
