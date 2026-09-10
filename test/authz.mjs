@@ -42,6 +42,7 @@ await build({
       export * as input from "./lib/prf-input.ts";
       export * as uploads from "./lib/uploads.ts";
       export { isRetiredSite } from "./lib/accounting.ts";
+      export { sharedDemoPassword, DEFAULT_DEMO_PASSWORD } from "./lib/seed.ts";
       export { APPROVAL_TIERS } from "./design-system/src/utils.ts";
       export { DEFAULT_PAYMENT_TYPES, DEFAULT_EXPENSE_TYPES } from "./design-system/src/components/RequestForm.tsx";
     `,
@@ -880,6 +881,32 @@ if (failures.length) {
 `));
   process.exit(1);
 }
+// The shared demo password is a deliberate weakening for demonstrations. These four checks are the fence
+// around it: the only environment that gets it is one that is not production and not behind SSO. If a
+// refactor ever lets "demo123" reach a production store, this is what stops the commit.
+{
+  const original = { ...process.env };
+  const shared = (env) => {
+    for (const key of ["NODE_ENV", "PRF_PROXY_SHARED_SECRET", "PRF_ALLOW_SHARED_DEMO_PASSWORD", "PRF_DEMO_PASSWORD"]) delete process.env[key];
+    Object.assign(process.env, env);
+    return S.sharedDemoPassword();
+  };
+  await check("development seeds the shared demo password", () => {
+    assert.equal(shared({ NODE_ENV: "development" }), "demo123");
+  });
+  await check("a production build refuses the shared demo password", () => {
+    assert.equal(shared({ NODE_ENV: "production" }), null);
+  });
+  await check("an SSO deployment refuses it even outside production", () => {
+    assert.equal(shared({ NODE_ENV: "development", PRF_PROXY_SHARED_SECRET: "s" }), null);
+  });
+  await check("a production demo must opt in explicitly, and can set its own string", () => {
+    assert.equal(shared({ NODE_ENV: "production", PRF_ALLOW_SHARED_DEMO_PASSWORD: "true" }), "demo123");
+    assert.equal(shared({ NODE_ENV: "development", PRF_DEMO_PASSWORD: "rangers2027" }), "rangers2027");
+  });
+  process.env = original;
+}
+
 console.log(`
   ✓ ${passed} authorisation, session and input checks passed
 `);

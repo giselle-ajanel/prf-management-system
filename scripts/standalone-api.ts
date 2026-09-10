@@ -101,7 +101,9 @@ function attachmentBlobUrl(requestId: string, file: { id: string; type: string }
 }
 
 /** Demo passwords are a fixed word here: there is no server to hash against and nothing real to protect. */
-export const DEMO_PASSWORD = "demo";
+// Kept identical to DEFAULT_DEMO_PASSWORD in lib/seed.ts so all three distribution targets answer to the
+// same string. This build is a demo by construction: it has no server, and nothing it holds leaves the tab.
+export const DEMO_PASSWORD = "demo123";
 
 type Json = Record<string, unknown>;
 
@@ -357,7 +359,7 @@ export function installOfflineApi(
       return new Response("", { status: 404 });
     }
 
-    if (url.pathname === "/api/demo-accounts") return ok({ accounts: demoAccounts });
+    if (url.pathname === "/api/demo-accounts") return ok({ accounts: demoAccounts, sharedPassword: DEMO_PASSWORD });
 
     const method = (init?.method || (typeof input !== "string" && "method" in input ? input.method : "GET") || "GET").toUpperCase();
     const route = ROUTES.find(entry => entry.method === method && entry.pattern.test(url.pathname));

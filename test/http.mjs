@@ -132,7 +132,7 @@ for (let attempt = 0; attempt < 20 && !Object.keys(credentials).length; attempt 
 
 const alice = jar(), maya = jar(), approver = jar(), financeUser = jar(), financeAdminJar = jar(), auditorJar = jar(), memberJar = jar(), stranger = jar();
 
-await check("the demo accounts were seeded across the ladder with generated passwords", () => {
+await check("the demo accounts were seeded across the ladder on the shared demo password", () => {
   assert.equal(credentials.REQUESTER?.length, 3, "requester@, plus the two named staff accounts");
   assert.equal(credentials["APPROVER/MANAGER"]?.length, 1);
   assert.equal(credentials["APPROVER/DIRECTOR"]?.length, 1);
@@ -144,7 +144,12 @@ await check("the demo accounts were seeded across the ladder with generated pass
   assert.equal(credentials["VIEW_ONLY/MEMBER"]?.length, 1);
   assert.equal(credentials["VIEW_ONLY/TRAVEL_MANAGER"]?.length, 1);
   assert.equal(credentials["VIEW_ONLY/ASSISTANT"]?.length, 1);
-  assert.ok(credentials.REQUESTER[0].password.length >= 12);
+  // Outside production every seeded account answers to the same password, so a demo can move between roles
+  // without transcribing anything. The guardrail that keeps this out of a production build is asserted
+  // separately below, against sharedDemoPassword itself.
+  const secrets = new Set(Object.values(credentials).flat().map(entry => entry.password));
+  assert.equal(secrets.size, 1, `every seeded account shares one password, saw ${secrets.size}`);
+  assert.equal([...secrets][0], "demo123");
   // Position-prefixed addresses, on the domain the SSO allowlist is configured for.
   assert.match(credentials["APPROVER/MANAGER"][0].email, /^manager@woodcraftrangers\.org$/);
   assert.match(credentials["APPROVER/CFO"][0].email, /^cfo@woodcraftrangers\.org$/);

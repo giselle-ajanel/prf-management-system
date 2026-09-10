@@ -1,5 +1,5 @@
 import { json } from "@/lib/api";
-import { demoAccounts } from "@/lib/demo-accounts";
+import { demoAccounts, demoPasswordHint } from "@/lib/demo-accounts";
 import { ensureSeeded } from "@/lib/seed";
 
 export const runtime = "nodejs";
@@ -10,9 +10,9 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     await ensureSeeded();
-    return json({ accounts: await demoAccounts() });
+    return json({ accounts: await demoAccounts(), sharedPassword: demoPasswordHint() });
   } catch (error) {
     console.error("demo accounts failed:", error);
-    return json({ accounts: [] });
+    return json({ accounts: [], sharedPassword: "" });
   }
 }

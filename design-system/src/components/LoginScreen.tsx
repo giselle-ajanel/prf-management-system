@@ -20,6 +20,12 @@ export type LoginScreenProps = {
    * deployment passes nothing and this whole section disappears.
    */
   demoAccounts?: DemoAccount[];
+  /**
+   * The password every demo account shares, when there is one. Rendered as a hint so a presenter can type
+   * it from memory instead of clicking through the list. Empty in any build that has no shared password —
+   * production included — and the hint disappears with it.
+   */
+  sharedPassword?: string;
 };
 
 export type DemoAccount = { label: string; email: string; password: string };
@@ -47,6 +53,7 @@ export function LoginScreen({
   passwordLoginEnabled = true,
   brandLines = ["WOODCRAFT", "RANGERS"],
   demoAccounts = [],
+  sharedPassword = "",
 }: LoginScreenProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -149,6 +156,11 @@ export function LoginScreen({
             <p>
               These are demo accounts on this computer. Choosing one fills the form — then press Sign in.
             </p>
+            {sharedPassword && (
+              <p className="demoPassword">
+                Default demo password for all accounts: <code>{sharedPassword}</code>
+              </p>
+            )}
             <ul>
               {demoAccounts.map(account => (
                 <li key={account.email}>

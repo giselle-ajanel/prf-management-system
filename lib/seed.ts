@@ -7,10 +7,10 @@ import { listUsers, seedMasterData, storeDirectory, upsertUser, type Role, type 
 
 // First-run demo accounts.
 //
-// No password is written in this file, and none is committed anywhere. Each account gets a random one on
-// first run, printed to the server console and written to .secure-data/seed-credentials.txt (git-ignored,
-// mode 600). That is a little less convenient than a README with "password123" in it, and it means this
-// repository cannot ship a working credential to whoever clones it next.
+// Outside production every seeded account shares one password, so a demonstration can move between roles
+// without anyone reading a sixteen-character string off a screen. Inside production that shared password
+// does not exist: each account gets a random one, written to .secure-data/seed-credentials.txt (git-ignored,
+// mode 600) and never committed. See sharedDemoPassword below for how that line is drawn.
 //
 // These accounts exist for the demo path only. Under SSO the proxy asserts the identity and the password
 // field is never consulted.
@@ -41,6 +41,30 @@ const SEED_USERS: SeedUser[] = [
 ];
 
 /**
+ * The one password every seeded account shares — outside production only.
+ *
+ * A demo is a sequence of role switches: requester submits, manager approves, finance releases. Sixteen
+ * random characters per account turns each of those switches into a transcription exercise in front of an
+ * audience, so in development and demo builds every account answers to the same short string.
+ *
+ * That is a deliberate weakening, and it is fenced accordingly. Returning null is what production means
+ * here, and null sends the caller back to the random generator below — there is no code path in which a
+ * production store is seeded with a password anybody could guess. The escape hatch
+ * (PRF_ALLOW_SHARED_DEMO_PASSWORD) exists for a demo deliberately built with NODE_ENV=production, and it
+ * has to be set on purpose; nothing turns it on by default.
+ */
+export const DEFAULT_DEMO_PASSWORD = "demo123";
+
+export function sharedDemoPassword(): string | null {
+  const productionBuild = process.env.NODE_ENV === "production";
+  const deliberateDemo = process.env.PRF_ALLOW_SHARED_DEMO_PASSWORD === "true";
+  if (productionBuild && !deliberateDemo) return null;
+  // An SSO deployment does not consult passwords at all, so a shared one there is pure downside.
+  if (process.env.PRF_PROXY_SHARED_SECRET) return null;
+  return (process.env.PRF_DEMO_PASSWORD || "").trim() || DEFAULT_DEMO_PASSWORD;
+}
+
+/**
  * A demo password someone can read off a screen and type without a mistake.
  *
  * The alphabet leaves out every character that looks like another one in a typical font: no 0/O/o, no
@@ -69,7 +93,7 @@ export async function ensureSeeded(): Promise<void> {
 
     const created: { user: StoredUser; secret: string }[] = [];
     for (const seed of SEED_USERS) {
-      const secret = password();
+      const secret = sharedDemoPassword() ?? password();
       const user: StoredUser = {
         id: `user-${randomBytes(8).toString("hex")}`,
         email: seed.email,
@@ -88,11 +112,18 @@ export async function ensureSeeded(): Promise<void> {
       created.push({ user, secret });
     }
 
+    const shared = sharedDemoPassword();
     const lines = [
       "Purchase Request Hub — demo sign-in credentials",
       `Generated ${new Date().toISOString()} on first run. Delete this file to rotate: the accounts are`,
       "recreated with new passwords when the store is empty.",
       "",
+      ...(shared
+        ? [`Every account below uses the same password: ${shared}`,
+           "That shared password is a development and demo convenience. A production build issues a random",
+           "password per account instead — see sharedDemoPassword in lib/seed.ts.",
+           ""]
+        : ["Each account has its own randomly generated password.", ""]),
       ...created.map(entry => `${(entry.user.tier || entry.user.viewer ? `${entry.user.role}/${entry.user.tier || entry.user.viewer}` : entry.user.role).padEnd(26)} ${entry.user.email.padEnd(42)} ${entry.secret}`),
       "",
     ];

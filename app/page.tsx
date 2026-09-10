@@ -118,6 +118,7 @@ export default function PurchaseRequestHub() {
   const [profile,setProfile] = useState<Profile|null>(null);
   const [directory,setDirectory] = useState<DirectoryUser[]|null>(null);
   const [demoAccounts,setDemoAccounts] = useState<{label:string;email:string;password:string}[]>([]);
+  const [demoPassword,setDemoPassword] = useState("");
   const [profileNotice,setProfileNotice] = useState(""); const [profileError,setProfileError] = useState("");
   const [decisionError,setDecisionError] = useState("");
   // The options every dropdown offers, and — for an administrator — the full list including removed ones.
@@ -203,8 +204,9 @@ export default function PurchaseRequestHub() {
     else {
       setSession(info);
       // Development and demo builds offer one-click sign-in; a real deployment returns an empty list.
-      const demo = await fetch("/api/demo-accounts",{credentials:"same-origin"}).then(r=>r.json()).catch(()=>({accounts:[]}));
+      const demo = await fetch("/api/demo-accounts",{credentials:"same-origin"}).then(r=>r.json()).catch(()=>({accounts:[],sharedPassword:""}));
       setDemoAccounts(demo.accounts||[]);
+      setDemoPassword(typeof demo.sharedPassword==="string"?demo.sharedPassword:"");
     }
   })() },[]);
 
@@ -501,7 +503,7 @@ export default function PurchaseRequestHub() {
   // ---- render ----------------------------------------------------------------------------------------
 
   if(!session) return <main className="loginPage"><section className="loginCard"><h1>Purchase Request Hub</h1><p className="loginLead">Checking your session…</p></section></main>;
-  if(!session.authenticated||!user) return <LoginScreen onSubmit={signIn} busy={authBusy} error={authError} notice={authNotice} passwordLoginEnabled={session.passwordLoginEnabled!==false} demoAccounts={demoAccounts}/>;
+  if(!session.authenticated||!user) return <LoginScreen onSubmit={signIn} busy={authBusy} error={authError} notice={authNotice} passwordLoginEnabled={session.passwordLoginEnabled!==false} demoAccounts={demoAccounts} sharedPassword={demoPassword}/>;
 
   // Navigation is built from the role rather than disabled by it: an area a person can never enter is
   // clutter, not a locked door, and the door itself is on the server.

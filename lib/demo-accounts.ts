@@ -1,6 +1,7 @@
 import "server-only";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { sharedDemoPassword } from "./seed";
 import { ROLE_LABEL, TIER_LABEL, VIEWER_LABEL, listUsers, storeDirectory } from "./store";
 
 // The sign-in cheat sheet shown on the login page.
@@ -10,6 +11,16 @@ import { ROLE_LABEL, TIER_LABEL, VIEWER_LABEL, listUsers, storeDirectory } from 
 // list is empty and the login page shows nothing, whatever the client asks for.
 
 export type DemoAccount = { label: string; email: string; password: string };
+
+/**
+ * The password shared by every demo account, for the hint on the login screen — or "" when there is no
+ * shared password to advertise. Gated on the same switch as the account list, so a production deployment
+ * cannot be talked into printing a credential hint by a client that asks nicely.
+ */
+export function demoPasswordHint(): string {
+  if (!enabled()) return "";
+  return sharedDemoPassword() || "";
+}
 
 const enabled = () =>
   process.env.NODE_ENV !== "production" || process.env.PRF_SHOW_DEMO_ACCOUNTS === "true";
