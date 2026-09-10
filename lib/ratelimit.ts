@@ -20,8 +20,13 @@ export const BUDGETS = {
   // Submitting and approving are the actions worth spamming, and neither is done 20 times a minute by a
   // person. This is the anti-automation budget the brief asks for.
   submit: { windowMs: 60_000, max: 12 },
-  // Failed sign-ins are throttled hard, per address and per account.
+  // Failed sign-ins are throttled per account: ten wrong guesses in fifteen minutes is generous for
+  // someone who knows their password and hopeless for someone who does not.
   login: { windowMs: 15 * 60_000, max: 10 },
+  // The per-address budget is deliberately much larger. One address is not one person — an office behind a
+  // single NAT, or a demo laptop being passed around, is many — and sharing the per-account budget with it
+  // meant one person's typos locked everybody out of every account.
+  loginAddress: { windowMs: 15 * 60_000, max: 60 },
 } satisfies Record<string, Budget>;
 
 const counters = new Map<string, { count: number; resetAt: number }>();

@@ -17,7 +17,7 @@ export const runtime = "nodejs";
 // keyed on both the address and the account so neither a single client nor a distributed attempt against
 // one mailbox gets unlimited guesses.
 
-const GENERIC_FAILURE = "That email and password combination was not recognised";
+const GENERIC_FAILURE = "That email and password combination was not recognized";
 
 const clientKey = (request: NextRequest) =>
   request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
@@ -42,12 +42,17 @@ export async function POST(request: NextRequest) {
     const secret = typeof payload.password === "string" ? payload.password : "";
     if (!secret) throw new FieldError("Password", "Enter your password");
 
-    const byAddress = overLimit(`login:ip:${clientKey(request)}`, BUDGETS.login);
+    const byAddress = overLimit(`login:ip:${clientKey(request)}`, BUDGETS.loginAddress);
     const byAccount = overLimit(`login:user:${address}`, BUDGETS.login);
-    const retryAfter = byAddress || byAccount;
+    const retryAfter = byAccount || byAddress;
     if (retryAfter) {
+      // Say how long. "Try again shortly" reads as a broken password to someone who knows theirs is right,
+      // and the wait is the whole explanation.
+      const minutes = Math.max(1, Math.ceil(retryAfter / 60));
       return json(
-        { error: "Too many sign-in attempts. Try again shortly." },
+        {
+          error: `Too many sign-in attempts for this account. Try again in ${minutes} minute${minutes === 1 ? "" : "s"} — your password has not changed.`,
+        },
         { status: 429, headers: { "Retry-After": String(retryAfter) } },
       );
     }

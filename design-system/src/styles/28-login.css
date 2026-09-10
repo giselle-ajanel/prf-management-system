@@ -42,3 +42,19 @@
   .loginCard{padding:26px 22px 22px}
   .loginPortals{grid-template-columns:1fr}
 }
+
+/* Show / hide control inside the password field. */
+.passwordField{position:relative;display:block}
+.passwordField input{padding-right:92px}
+.peek{
+  position:absolute;top:50%;right:7px;transform:translateY(-50%);
+  display:inline-flex;align-items:center;gap:5px;
+  padding:6px 9px!important;border:1px solid var(--line)!important;border-radius:8px!important;
+  background:var(--paper)!important;box-shadow:none!important;
+  color:var(--muted)!important;font-size:11px!important;font-weight:700!important;line-height:1;
+}
+.peek:hover{border-color:var(--teal)!important;color:var(--teal-dark)!important}
+.peek[aria-pressed="true"]{background:var(--accent-wash,#eef3f3)!important;border-color:var(--teal)!important;color:var(--teal-dark)!important}
+.peek:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.peekLabel{letter-spacing:.02em}
+@media(max-width:400px){.peekLabel{display:none}.passwordField input{padding-right:52px}}

@@ -176,7 +176,7 @@ const ROUTES: { method: string; pattern: RegExp; auth: boolean; run: Handler }[]
     run: async ({ body }) => {
       const user = await findUserByEmail(String(body.email || ""));
       if (!user || String(body.password || "") !== DEMO_PASSWORD) {
-        return ok({ error: "That email and password combination was not recognised" }, 401);
+        return ok({ error: "That email and password combination was not recognized" }, 401);
       }
       window.localStorage.setItem(SESSION_KEY, user.email);
       return ok({ user: { name: user.name, email: user.email, role: user.role, tier: user.tier, viewer: user.viewer, district: user.district, school: user.school }, csrfToken: "offline" });

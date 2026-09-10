@@ -93,7 +93,7 @@ function csrfFailure(request: NextRequest, session: Session): string | null {
   return null;
 }
 
-/** Maps a thrown error onto a response. Anything unrecognised is logged server-side and reported as 500. */
+/** Maps a thrown error onto a response. Anything unrecognized is logged server-side and reported as 500. */
 export function errorResponse(error: unknown, route: string): NextResponse {
   if (error instanceof FieldError) return json({ error: error.message, field: error.field }, { status: 400 });
   if (error instanceof NotFoundError) return json({ error: error.message }, { status: 404 });

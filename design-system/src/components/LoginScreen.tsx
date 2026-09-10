@@ -50,6 +50,7 @@ export function LoginScreen({
 }: LoginScreenProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -103,15 +104,32 @@ export function LoginScreen({
             </label>
             <label>
               <span>Password</span>
-              <input
-                type="password"
-                name="password"
-                autoComplete="current-password"
-                required
-                disabled={busy}
-                value={password}
-                onChange={event => setPassword(event.target.value)}
-              />
+              {/* The field and its toggle share a wrapper so the button sits inside the input's edge. The
+                  label stays wrapped around both, which keeps clicking the word "Password" focusing the
+                  field. */}
+              <span className="passwordField">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  name="password"
+                  autoComplete="current-password"
+                  required
+                  disabled={busy}
+                  value={password}
+                  onChange={event => setPassword(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="peek"
+                  tabIndex={0}
+                  aria-label="Toggle password visibility"
+                  aria-pressed={showPassword}
+                  title={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword(shown => !shown)}
+                >
+                  <span aria-hidden="true">{showPassword ? "🙈" : "👁"}</span>
+                  <span className="peekLabel">{showPassword ? "Hide" : "Show"}</span>
+                </button>
+              </span>
             </label>
             <button type="submit" className="loginSubmit" disabled={busy || !email || !password}>
               {busy ? "Signing in…" : "Sign in →"}

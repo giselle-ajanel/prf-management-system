@@ -621,6 +621,37 @@ await check("an administrator adds and removes options, and requesters follow th
   assert.equal(historical.body.request.lineItems[0].club, "Robotics", "history lost the value it was charged to");
 });
 
+
+await check("a locked-out account is told how long to wait, and other accounts are unaffected", async () => {
+  const victim = credentials.REQUESTER[1];
+  // Eleven wrong guesses trips the per-account budget.
+  for (let attempt = 0; attempt < 11; attempt += 1) {
+    await call(jar(), "POST", "/api/auth/login", { email: victim.email, password: "wrong" });
+  }
+  const locked = await call(jar(), "POST", "/api/auth/login", victim);
+  assert.equal(locked.status, 429);
+  // The message says how long and that the password is not the problem — "try again shortly" reads as a
+  // broken password to someone who knows theirs is right.
+  assert.match(locked.body.error, /Try again in \d+ minute/);
+  assert.match(locked.body.error, /password has not changed/);
+  assert.ok(locked.headers.get("retry-after"), "no Retry-After header");
+
+  // A different account from the same address still signs in: the per-address budget is separate and far
+  // larger, because one address is not one person.
+  const other = await call(jar(), "POST", "/api/auth/login", credentials["APPROVER/CHIEF"][0]);
+  assert.equal(other.status, 200, `a second account was locked out too: ${JSON.stringify(other.body)}`);
+});
+
+await check("sign out and straight back in, repeatedly, on one session", async () => {
+  const person = jar();
+  for (let round = 0; round < 4; round += 1) {
+    const inAgain = await call(person, "POST", "/api/auth/login", credentials["APPROVER/MANAGER"][0]);
+    assert.equal(inAgain.status, 200, `round ${round + 1} could not sign in: ${JSON.stringify(inAgain.body)}`);
+    assert.equal((await call(person, "GET", "/api/requests")).status, 200, `round ${round + 1} session unusable`);
+    assert.equal((await call(person, "POST", "/api/auth/logout")).status, 200);
+  }
+});
+
 // ---- sign-out --------------------------------------------------------------------------------------
 
 await check("signing out clears the cookie and the old token stops working", async () => {

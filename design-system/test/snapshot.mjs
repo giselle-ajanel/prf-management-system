@@ -66,7 +66,7 @@ const cases = [
   ["SupervisorReview.cfo-tier", () => createElement(ds.SupervisorReview, { request: { ...awaiting, amount: 96400, lineItems: [], documents: [] }, onClose: noop, onApprove: noop, onReject: noop })],
   // The sign-in screen: the only surface an unauthenticated visitor reaches, in each of its three states.
   ["LoginScreen.blank", () => createElement(ds.LoginScreen, { onSubmit: noop })],
-  ["LoginScreen.error", () => createElement(ds.LoginScreen, { onSubmit: noop, error: "That email and password combination was not recognised", notice: "Your session ended after an hour of inactivity. Please sign in again." })],
+  ["LoginScreen.error", () => createElement(ds.LoginScreen, { onSubmit: noop, error: "That email and password combination was not recognized", notice: "Your session ended after an hour of inactivity. Please sign in again." })],
   // The demo cheat sheet a development build offers; a real deployment passes none and it disappears.
   ["LoginScreen.demo-accounts", () => createElement(ds.LoginScreen, { onSubmit: noop, demoAccounts: [
     { label: "Requester", email: "requester@woodcraft.demo", password: "demo" },
