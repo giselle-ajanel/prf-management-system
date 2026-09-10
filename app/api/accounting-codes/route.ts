@@ -1,30 +1,37 @@
-import { NextRequest,NextResponse } from "next/server";
-import { requireIdentity } from "@/lib/auth";
-import { codesForAllSites,codesForSite } from "@/lib/accounting";
-import { overLimit } from "@/lib/ratelimit";
+import { authenticated, json } from "@/lib/api";
+import { codesForAllSites, codesForSite } from "@/lib/accounting";
 
-export const runtime="nodejs";
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
-// The limiter this route used to define inline now lives in lib/ratelimit.ts, where the mutation routes use
-// it too. The budget is unchanged: the workbook is parsed once and cached, so this exists to stop a runaway
-// client loop (a broken auto-save, a stuck retry) from pinning the process, not to price the read.
-const ACCOUNTING_BUDGET={windowMs:60_000,max:60};
+// The FY27 site and funding coding that fills the Site dropdown on the PRF.
+//
+// This route used to authenticate through requireIdentity() — the reverse-proxy SSO path — while every
+// other route in the application authenticates against the signed session cookie. In development that
+// difference was invisible, because requireIdentity() falls back to a fixed identity when no proxy header
+// is present. Anywhere else it threw UNAUTHORIZED, this route answered 401, and the Site dropdown rendered
+// with nothing in it for a signed-in user whose session every other route accepted. It now uses the same
+// session the rest of the app uses, so "signed in" means the same thing here as everywhere else.
+//
+// The budget is unchanged: the workbook is parsed once and cached, so the limiter exists to stop a runaway
+// client loop from pinning the process, not to price the read.
 
-export async function GET(request:NextRequest){
-  try{
-    const identity=await requireIdentity();
-    const retryAfter=overLimit(`accounting:${identity.email.toLowerCase()}`,ACCOUNTING_BUDGET);
-    if(retryAfter) return NextResponse.json({error:"Too many requests"},{status:429,headers:{"Retry-After":String(retryAfter)}});
-    // Site coding is master data, not a permission boundary: unless the caller asks for one specific site,
-    // return every active site so the PRF dropdown is never scoped to the requester's own department.
-    const requestedSite=(request.nextUrl.searchParams.get("site")||"").slice(0,200);
-    const allSites=request.nextUrl.searchParams.get("scope")==="all"||!requestedSite;
-    if(!allSites&&process.env.NODE_ENV!=="development"&&requestedSite.toLowerCase()!==identity.school.toLowerCase()) return NextResponse.json({error:"Site access denied"},{status:403});
-    const options=allSites?await codesForAllSites():await codesForSite(requestedSite);
-    return NextResponse.json({site:requestedSite||identity.school,scope:allSites?"all":"site",options},{headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"same-origin"}});
-  }catch(error){
-    const unauthorized=error instanceof Error&&error.message==="UNAUTHORIZED";
-    if(!unauthorized) console.error("accounting-codes failed:",error);   // detail stays server-side
-    return NextResponse.json({error:unauthorized?"Authentication required":"Unable to load accounting codes"},{status:unauthorized?401:500});
+export const GET = authenticated({ name: "accounting.codes" }, async ({ request, session }) => {
+  // Site coding is master data, not a permission boundary: unless the caller asks for one specific site,
+  // return every active site so the PRF dropdown is never scoped to the requester's own department.
+  const requestedSite = (request.nextUrl.searchParams.get("site") || "").slice(0, 200);
+  const allSites = request.nextUrl.searchParams.get("scope") === "all" || !requestedSite;
+  if (
+    !allSites &&
+    process.env.NODE_ENV !== "development" &&
+    requestedSite.toLowerCase() !== (session.school || "").toLowerCase()
+  ) {
+    return json({ error: "Site access denied" }, { status: 403 });
   }
-}
+
+  const options = allSites ? await codesForAllSites() : await codesForSite(requestedSite);
+  return json(
+    { site: requestedSite || session.school, scope: allSites ? "all" : "site", options },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
+});

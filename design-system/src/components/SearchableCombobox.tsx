@@ -80,20 +80,40 @@ export function SearchableCombobox({
   const menuRef = useRef<HTMLDivElement>(null);
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
 
+  /**
+   * Pins the portalled menu to the field.
+   *
+   * Every edge is written explicitly, including the one that is not in use, which is set to `"auto"` rather
+   * than left undefined. React omits an undefined style property entirely, and the stylesheet underneath
+   * carries `.comboMenu{position:absolute;top:41px;left:0}` for the non-portalled case. So an undefined
+   * `top` did not mean "no top" — it meant the stylesheet's `top:41px` survived, and the menu was stretched
+   * between that and the inline `bottom`. Its height became `rect.top - 46` no matter what `max-height`
+   * said: fine on a tall window, a sliver on a short one, and nothing at all once the field sat within
+   * ~46px of the viewport top. That is why the list opened on one machine and appeared not to open on
+   * another — it is a function of viewport height and browser zoom, not of the data.
+   */
   const position = () => {
     const rect = inputRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const below = window.innerHeight - rect.bottom - 12,
-      above = rect.top - 12,
-      useAbove = below < 300 && above > below,
-      room = useAbove ? above : below;
-    const maxHeight = Math.min(300, Math.max(180, room), window.innerHeight - 24);
+    const gap = 5, margin = 12;
+    const below = window.innerHeight - rect.bottom - margin;
+    const above = rect.top - margin;
+    // Drop downward whenever the result is usable; only flip up when that genuinely buys more room.
+    const useAbove = below < 200 && above > below;
+    // Clamp to the room that exists. The previous floor of 180 was applied even when there was less than
+    // 180px available, which pushed the last rows past the viewport edge where a fixed element cannot be
+    // scrolled to. The menu scrolls internally, so a short menu is legible; an overflowing one is not.
+    const maxHeight = Math.min(300, Math.max(useAbove ? above : below, 120), window.innerHeight - 2 * margin);
+    const width = Math.max(rect.width, Math.min(310, window.innerWidth - 2 * margin));
     setMenuStyle({
       position: "fixed",
-      left: rect.left,
-      top: useAbove ? undefined : rect.bottom + 5,
-      bottom: useAbove ? window.innerHeight - rect.top + 5 : undefined,
-      width: Math.max(rect.width, 310),
+      // Keep the menu on screen when the field sits near the right edge and the 310px minimum would
+      // otherwise push it out of view on a narrow window.
+      left: Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin)),
+      right: "auto",
+      top: useAbove ? "auto" : rect.bottom + gap,
+      bottom: useAbove ? window.innerHeight - rect.top + gap : "auto",
+      width,
       maxHeight,
       overflowY: "auto",
     });
@@ -210,7 +230,13 @@ export function SearchableCombobox({
             ))}
         </div>
       ))}
-      {!filtered.length && <p className="comboEmpty">No matching options</p>}
+      {!filtered.length && (
+        <p className="comboEmpty">
+          {options.length
+            ? "No matching options"
+            : "No options loaded yet — reload the page if this does not clear."}
+        </p>
+      )}
     </div>
   );
 
