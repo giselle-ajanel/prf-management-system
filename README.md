@@ -1,5 +1,7 @@
 # Purchase Request Hub
 
+![Purchase_Request_Hub thumbnail](assets/thumbnail.jpg)
+
 A responsive Next.js/TypeScript purchase-request application with authenticated requester and approver
 portals, server-side role enforcement, and an append-only audit trail. The domain model is described by a
 PostgreSQL/Prisma schema; the running prototype persists through a file-backed store behind the same
